@@ -1,66 +1,92 @@
 # ktrace-zero
 
-TCP smoothed RTT, taken from `sock_ops` without a copy into a `BPF_MAP_TYPE_RINGBUF`, counted into cache-line aligned atomics, and appended with `io_uring`.
+**An educational Linux networking observability prototype** that samples TCP smoothed round-trip time (SRTT) through eBPF sock_ops, transfers events through a BPF ring buffer, aggregates latency buckets in cache-line-aligned Rust atomics, and writes periodic snapshots with io_uring.
 
-The browser console next to this repo is a live stand-in. It does not load eBPF. The kernel program runs only on Linux, as root, via [`install.sh`](install.sh).
+> **Scope:** this is a learning and experimentation project, not a production monitoring agent, network security product, or benchmark suite. The kernel-side collector runs on Linux with the required privileges. A browser demonstration, if hosted separately, is illustrative only and does not load eBPF.
 
-## What actually runs
+## Architecture
 
-| Piece | Role |
+| Component | Responsibility |
 | --- | --- |
-| `bpf/tcp_rtt.bpf.c` | On active and passive establish, arms `BPF_SOCK_OPS_RTT_CB_FLAG`, then emits `srtt_us >> 3` into a 16 MiB ring. |
-| `src/ring.rs` | Four `#[repr(align(64))]` atomic buckets: `<100us`, `100us-1ms`, `1ms-10ms`, `>10ms`. `AsyncSink` writes with an explicit offset, not `O_APPEND`. |
-| `src/main.rs` | Loads the object with libbpf, attaches to this process's cgroup v2, polls `events`, and on SIGINT/SIGTERM drops the link and unpins `/sys/fs/bpf/ktrace_tcp_rtt`. |
-| `build.rs` | Invokes `clang -target bpf` so `cargo build` produces `bpf/tcp_rtt.bpf.o`. |
+| bpf/tcp_rtt.bpf.c | Arms BPF_SOCK_OPS_RTT_CB_FLAG on active and passive TCP establishment and emits SRTT events to a 16 MiB BPF ring buffer. |
+| src/main.rs | Loads the BPF object through libbpf-rs, attaches the sockops program to a cgroup v2, polls events, and handles SIGINT/SIGTERM cleanup. |
+| src/ring.rs | Aggregates samples into four cache-line-aligned atomic counters and writes snapshots through an io_uring submission/completion queue. |
+| build.rs | Compiles the BPF C source with Clang for the BPF target. |
 
-A poll thread records. A writer thread snapshots every 200 ms into `/tmp/ktrace_rtt.log`. The buckets sit on separate cache lines so those two threads do not false-share.
+Data path:
 
-## Fixes versus the naive installer
+TCP sock_ops callback → BPF ring buffer → libbpf-rs poller → Rust histogram → io_uring → /tmp/ktrace_rtt.log
 
-- `BPF_SOCK_OPS_RTT_CB` never fires until `bpf_sock_ops_cb_flags_set(..., BPF_SOCK_OPS_RTT_CB_FLAG)` runs on establish. Passive accepts are armed too.
-- `signal_hook::flag` sets the flag to **true**. A loop that waits for `true` to become false never exits.
-- `/sys/fs/bpf/...` after `bpftool prog load` is a pinned **program**, not the ring buffer. Userspace opens the object and polls the `events` map.
-- `O_APPEND` ignores the write offset. The sink opens the file without append and tracks the cursor.
-- Default cgroup is the caller's, not the machine root. Widen with `KTRACE_CGROUP=/sys/fs/cgroup`.
+The histogram buckets are **cumulative counters** (not per-interval deltas): <100 µs, 100 µs–1 ms, 1–10 ms, and >10 ms. A snapshot is written approximately every 200 ms while the collector is running.
 
-## Install and run
+## Requirements
 
-Ubuntu 24.04 or newer, kernel with cgroup v2 (default), clang, and libbpf headers. Rust 1.75+ (the script installs rustup if `apt`'s rustc is older).
+- Linux with cgroup v2 and a kernel that supports the required sockops, BPF ring-buffer, and io_uring features.
+- Clang/LLVM with BPF target support.
+- libbpf development headers, pkg-config, libelf and zlib development packages.
+- Rust toolchain (stable; Rust 1.75+ is the declared minimum).
+- Root or equivalent capabilities to load/attach the BPF program and access the selected cgroup.
 
-```bash
-git clone https://github.com/eerrgin/ktrace-zero.git
-cd ktrace-zero
-bash install.sh --run
-```
+The checked-in installer currently targets Ubuntu/Debian-style systems. Other distributions may need equivalent package names and manual setup.
 
-`install.sh` alone installs packages and builds. `--run` execs the release binary under sudo. `--push` creates the GitHub repo with `gh`. A lone copy of `install.sh` materializes the tree, then builds.
+## Build and run (Ubuntu)
 
-Stop with Ctrl-C. The process detaches sock_ops and deletes the pin before it prints `ktrace-zero temiz sekilde kapatildi.`
+    git clone https://github.com/eerrgin/ktrace-zero.git
+    cd ktrace-zero
+    bash install.sh
+    sudo -E ./target/release/ktrace-zero
 
-```bash
-tail -f /tmp/ktrace_rtt.log
-```
+Or use the installer's combined mode:
 
-Override the object path with `KTRACE_OBJ` if the `.o` is not next to the source tree.
+    bash install.sh --run
 
-## Layout of one sample
+Stop with Ctrl-C or SIGTERM. The collector attempts to detach and remove its pin during normal shutdown. Read the output with:
 
-```text
-struct rtt_event {
-    u64 ts_ns;
-    u32 pid;
-    u32 srtt_us;   /* microseconds, already >> 3 */
-    u32 saddr;     /* IPv4 only; zero on v6 */
-    u32 daddr;
-    u16 sport;     /* host order */
-    u16 dport;     /* host order */
-    u16 family;
-    u16 op;
-};
-```
+    tail -f /tmp/ktrace_rtt.log
 
-Handshake samples with `srtt_us == 0` are delivered and ignored by the histogram.
+### Scope of collection
 
-## License
+By default, the process resolves its current cgroup v2 path. Set KTRACE_CGROUP=/sys/fs/cgroup to explicitly select a broader cgroup subtree. **That can widen collection to unrelated workloads.** Only do so on systems you own or administer and where monitoring is authorized.
 
-MIT for the userspace crate. The eBPF object is Dual MIT/GPL so the kernel accepts the helpers.
+Set KTRACE_OBJ=/absolute/path/to/tcp_rtt.bpf.o to select a BPF object explicitly.
+
+## Important measurement and privacy limitations
+
+- The histogram reports cumulative counts; it does not currently calculate percentiles, throughput, packet loss, or per-connection time series.
+- The BPF event structure contains IPv4 address and port fields, but the current Rust callback only consumes srtt_us; it does not write those endpoint fields to the log.
+- The PID field is populated from the current task context in the BPF callback. In kernel callback contexts this must **not** be treated as a reliable attribution of the owning userspace process.
+- The event structure currently carries IPv4 fields only. IPv6 endpoint addresses are not decoded by this prototype.
+- Ring-buffer reservation can fail under pressure; the current program does not expose a dropped-event counter.
+- The log is written to /tmp/ktrace_rtt.log; it is a local diagnostic output, not a durable telemetry store.
+- Results depend on kernel version, traffic pattern, cgroup placement, CPU scheduling, and system load. Do not compare runs as controlled benchmarks without a separate methodology.
+
+## Educational technical notes
+
+See docs/ADVANCED_TECHNICAL_NOTES.md for the event lifecycle, SRTT fixed-point representation, ring-buffer design, cache-line alignment, io_uring write lifecycle, observability limitations, and suggested student exercises.
+
+## Development and validation
+
+    cargo test
+    cargo build --release
+
+The GitHub Actions workflow builds the userspace crate and BPF object on Ubuntu. A passing CI build is a compile-time check; it does **not** prove that the program can load or attach on every target kernel. Runtime validation requires a suitable Linux host and authorized privileges.
+
+## License and attribution
+
+- Rust userspace code: MIT; see LICENSE.
+- BPF C source: dual-licensed under MIT or GPL-2.0-only as declared by its SPDX header (GPL-2.0 OR MIT).
+- Third-party Rust crates and system libraries retain their own licenses; see THIRD_PARTY_NOTICES.md and each upstream project for exact terms.
+
+This repository does not require Grok, xAI, or another generative-AI service at runtime. The current source tree contains no such API integration. This statement describes the inspected source tree, not the historical authorship of every line.
+
+## Project showcase
+
+Part of the Ergin Kaplan technical projects collection:
+
+**[Ergin Kaplan — Technical Projects](https://eerrgin.github.io/ergin-kaplan/)**
+
+Project source: [github.com/eerrgin/ktrace-zero](https://github.com/eerrgin/ktrace-zero)
+
+---
+
+Created and maintained by **Ergin Kaplan**.
