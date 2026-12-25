@@ -45,7 +45,7 @@ rust_ok() {
 if [[ "$SKIP_APT" -eq 0 ]]; then
   echo "[1/4] paketler"
   sudo apt-get update
-  sudo apt-get install -y clang llvm libbpf-dev pkg-config build-essential \
+  sudo apt-get install -y clang llvm libbpf-dev libelf-dev zlib1g-dev linux-libc-dev pkg-config build-essential \
     linux-headers-"$(uname -r)" git ca-certificates curl
   if ! command -v bpftool >/dev/null 2>&1; then
     sudo apt-get install -y bpftool || sudo apt-get install -y linux-tools-common "linux-tools-$(uname -r)" || true
