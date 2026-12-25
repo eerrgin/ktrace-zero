@@ -2,7 +2,6 @@ name: Linux build and tests
 
 on:
   push:
-    branches: [main, "docs/**"]
   pull_request:
   workflow_dispatch:
 
