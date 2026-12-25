@@ -20,20 +20,32 @@ struct {
 	__uint(max_entries, 1 << 24);
 } events SEC(".maps");
 
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u64);
+} event_drops SEC(".maps");
+
 static __always_inline void emit(struct bpf_sock_ops *skops)
 {
 	struct rtt_event *e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);
-	if (!e)
+	if (!e) {
+		__u32 zero = 0;
+		__u64 *drops = bpf_map_lookup_elem(&event_drops, &zero);
+		if (drops)
+			__sync_fetch_and_add(drops, 1);
 		return;
+	}
 
 	e->ts_ns = bpf_ktime_get_ns();
+	/* Callback-context PID is not reliable socket-owner attribution. */
 	e->pid = bpf_get_current_pid_tgid() >> 32;
-	/* tcp_sock.srtt_us is stored << 3 (see tcp_rtt_estimator). */
+	/* tcp_sock.srtt_us is stored << 3. Export integer microseconds. */
 	e->srtt_us = skops->srtt_us >> 3;
 	e->saddr = skops->local_ip4;
 	e->daddr = skops->remote_ip4;
 	e->sport = (__u16)skops->local_port;
-	/* Low 16 bits are a zero-extended __be16. */
 	e->dport = bpf_ntohs((__u16)skops->remote_port);
 	e->family = (__u16)skops->family;
 	e->op = (__u16)skops->op;
@@ -46,7 +58,6 @@ int handle_sockops(struct bpf_sock_ops *skops)
 	switch (skops->op) {
 	case BPF_SOCK_OPS_ACTIVE_ESTABLISHED_CB:
 	case BPF_SOCK_OPS_PASSIVE_ESTABLISHED_CB:
-		/* RTT_CB is silent until this flag is armed. */
 		bpf_sock_ops_cb_flags_set(skops, BPF_SOCK_OPS_RTT_CB_FLAG);
 		emit(skops);
 		break;
