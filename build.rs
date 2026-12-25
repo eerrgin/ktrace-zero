@@ -10,7 +10,7 @@ fn main() {
         other => other,
     };
 
-    let status = Command::new("clang")
+    let output = Command::new("clang")
         .args([
             "-O2",
             "-g",
@@ -23,15 +23,15 @@ fn main() {
             "-o",
             "bpf/tcp_rtt.bpf.o",
         ])
-        .status();
+        .output()
+        .unwrap_or_else(|err| panic!("failed to execute clang for the BPF object: {err}"));
 
-    match status {
-        Ok(code) if code.success() => {}
-        Ok(code) => {
-            println!("cargo:warning=clang bpf derlemesi basarisiz (exit {code})");
-        }
-        Err(err) => {
-            println!("cargo:warning=clang calismadi: {err}");
-        }
+    if !output.status.success() {
+        panic!(
+            "BPF compilation failed ({}):\n{}\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }
