@@ -1,0 +1,16 @@
+[package]
+name = "ktrace-zero"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "eBPF sock_ops ring buffer, cache-line RTT histogram, io_uring writer"
+publish = false
+
+[dependencies]
+io-uring = "0.7"
+libbpf-rs = "0.24"
+signal-hook = "0.3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
