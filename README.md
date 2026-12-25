@@ -62,7 +62,7 @@ Set KTRACE_OBJ=/absolute/path/to/tcp_rtt.bpf.o to select a BPF object explicitly
 
 ## Educational technical notes
 
-See docs/ADVANCED_TECHNICAL_NOTES.md for the event lifecycle, SRTT fixed-point representation, ring-buffer design, cache-line alignment, io_uring write lifecycle, observability limitations, and suggested student exercises.
+See [docs/ERGIN-KAPLAN-ILERI-TEKNIK-NOTLAR.md](docs/ERGIN-KAPLAN-ILERI-TEKNIK-NOTLAR.md) for the Turkish student guide, and [docs/ADVANCED_TECHNICAL_NOTES.md](docs/ADVANCED_TECHNICAL_NOTES.md) for the English technical reference. Both cover the event lifecycle, SRTT fixed-point representation, ring-buffer design, cache-line alignment, io_uring write lifecycle, observability limitations, and suggested student exercises.
 
 ## Development and validation
 
