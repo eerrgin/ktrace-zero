@@ -74,7 +74,7 @@ The GitHub Actions workflow builds the userspace crate and BPF object on Ubuntu.
 ## License and attribution
 
 - Rust userspace code: MIT; see LICENSE.
-- BPF C source: dual-licensed under MIT or GPL-2.0-only as declared by its SPDX header (GPL-2.0 OR MIT).
+- BPF C source: dual-licensed under MIT or GPL-2.0-only as declared by its SPDX header (GPL-2.0-only OR MIT); see LICENSE-GPL-2.0.txt.
 - Third-party Rust crates and system libraries retain their own licenses; see THIRD_PARTY_NOTICES.md and each upstream project for exact terms.
 
 This repository does not require Grok, xAI, or another generative-AI service at runtime. The current source tree contains no such API integration. This statement describes the inspected source tree, not the historical authorship of every line.
