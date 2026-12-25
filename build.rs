@@ -4,20 +4,26 @@ fn main() {
     println!("cargo:rerun-if-changed=bpf/tcp_rtt.bpf.c");
 
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_else(|_| "x86_64".into());
-    let target = match arch.as_str() {
-        "aarch64" => "arm64",
-        "x86_64" => "x86",
-        other => other,
+    let (target, multiarch_include) = match arch.as_str() {
+        "aarch64" => ("arm64", "/usr/include/aarch64-linux-gnu"),
+        "x86_64" => ("x86", "/usr/include/x86_64-linux-gnu"),
+        other => (other, ""),
     };
 
-    let output = Command::new("clang")
+    let mut command = Command::new("clang");
+    command.args([
+        "-O2",
+        "-g",
+        "-Wall",
+        "-target",
+        "bpf",
+        &format!("-D__TARGET_ARCH_{target}"),
+    ]);
+    if !multiarch_include.is_empty() {
+        command.arg("-I").arg(multiarch_include);
+    }
+    let output = command
         .args([
-            "-O2",
-            "-g",
-            "-Wall",
-            "-target",
-            "bpf",
-            &format!("-D__TARGET_ARCH_{target}"),
             "-c",
             "bpf/tcp_rtt.bpf.c",
             "-o",
