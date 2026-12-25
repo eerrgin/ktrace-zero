@@ -96,3 +96,29 @@ impl AsyncSink {
         Ok(())
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::RttHistogram;
+
+    #[test]
+    fn records_each_latency_bucket() {
+        let histogram = RttHistogram::new();
+        for sample in [0, 99, 100, 999, 1_000, 9_999, 10_000] {
+            histogram.record(sample);
+        }
+        assert_eq!(histogram.snapshot(), [2, 2, 2, 1]);
+    }
+
+    #[test]
+    fn snapshots_are_cumulative() {
+        let histogram = RttHistogram::new();
+        histogram.record(42);
+        let first = histogram.snapshot();
+        histogram.record(43);
+        let second = histogram.snapshot();
+        assert_eq!(first, [1, 0, 0, 0]);
+        assert_eq!(second, [2, 0, 0, 0]);
+    }
+}
