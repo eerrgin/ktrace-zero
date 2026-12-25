@@ -1,0 +1,5 @@
+{"ts_unix_ms":1798200000000,"interval_ms":200,"samples":8,"buckets":[3,4,1,0],"total_buckets":[3,4,1,0],"dropped_interval":0,"dropped_total":0}
+{"ts_unix_ms":1798200000200,"interval_ms":200,"samples":11,"buckets":[2,6,3,0],"total_buckets":[5,10,4,0],"dropped_interval":0,"dropped_total":0}
+{"ts_unix_ms":1798200000400,"interval_ms":200,"samples":13,"buckets":[1,7,4,1],"total_buckets":[6,17,8,1],"dropped_interval":1,"dropped_total":1}
+{"ts_unix_ms":1798200000600,"interval_ms":200,"samples":9,"buckets":[2,5,2,0],"total_buckets":[8,22,10,1],"dropped_interval":0,"dropped_total":1}
+{"ts_unix_ms":1798200000800,"interval_ms":200,"samples":12,"buckets":[2,6,3,1],"total_buckets":[10,28,13,2],"dropped_interval":0,"dropped_total":1}

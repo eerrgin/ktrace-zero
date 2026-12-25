@@ -15,9 +15,9 @@
 
 Data path:
 
-TCP sock_ops callback → BPF ring buffer → libbpf-rs poller → Rust histogram → io_uring → /tmp/ktrace_rtt.log
+TCP sock_ops callback → BPF ring buffer → libbpf-rs poller → interval + cumulative Rust histogram → io_uring → /tmp/ktrace_rtt.jsonl
 
-The histogram buckets are **cumulative counters** (not per-interval deltas): <100 µs, 100 µs–1 ms, 1–10 ms, and >10 ms. A snapshot is written approximately every 200 ms while the collector is running.
+The collector writes one JSON Lines record approximately every 200 ms. Each record contains interval bucket counts, lifetime cumulative bucket counts, and BPF ring-buffer reservation failures. Buckets are <100 µs, 100 µs–1 ms, 1–10 ms, and ≥10 ms.
 
 ## Requirements
 
@@ -42,7 +42,7 @@ Or use the installer's combined mode:
 
 Stop with Ctrl-C or SIGTERM. The collector attempts to detach and remove its pin during normal shutdown. Read the output with:
 
-    tail -f /tmp/ktrace_rtt.log
+    tail -f /tmp/ktrace_rtt.jsonl
 
 ### Scope of collection
 
@@ -56,9 +56,17 @@ Set KTRACE_OBJ=/absolute/path/to/tcp_rtt.bpf.o to select a BPF object explicitly
 - The BPF event structure contains IPv4 address and port fields, but the current Rust callback only consumes srtt_us; it does not write those endpoint fields to the log.
 - The PID field is populated from the current task context in the BPF callback. In kernel callback contexts this must **not** be treated as a reliable attribution of the owning userspace process.
 - The event structure currently carries IPv4 fields only. IPv6 endpoint addresses are not decoded by this prototype.
-- Ring-buffer reservation can fail under pressure; the current program does not expose a dropped-event counter.
-- The log is written to /tmp/ktrace_rtt.log; it is a local diagnostic output, not a durable telemetry store.
+- Ring-buffer reservation failures are counted in the BPF event_drops map and exported as dropped_interval / dropped_total. These are telemetry-buffer losses, not network packet loss.
+- Metrics are written to /tmp/ktrace_rtt.jsonl by default (override with KTRACE_METRICS); this is a local diagnostic output, not a durable telemetry store.
 - Results depend on kernel version, traffic pattern, cgroup placement, CPU scheduling, and system load. Do not compare runs as controlled benchmarks without a separate methodology.
+
+## Student lab and browser dashboard
+
+- Browser dashboard: [web/index.html](web/index.html). It imports a real JSONL measurement file locally, charts RTT buckets and ring-buffer reservation failures, and exports CSV. It does not load eBPF or send files to a server.
+- Clearly labeled demonstration data: [web/sample-metrics.jsonl](web/sample-metrics.jsonl).
+- Turkish hands-on lab: [docs/STUDENT-LAB-TR.md](docs/STUDENT-LAB-TR.md).
+
+The dashboard plots per-interval sample counts, not latency percentiles. Its demo data is illustrative and must not be presented as a real measurement.
 
 ## Educational technical notes
 
