@@ -1,6 +1,7 @@
 mod ring;
 
 use ring::{AsyncSink, RttHistogram};
+use libbpf_rs::MapCore;
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::flag;
 use std::env;
@@ -138,7 +139,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let link = {
         let prog = object
-            .progs()
+            .progs_mut()
             .find(|prog| name_is(prog.name(), "handle_sockops"))
             .ok_or("handle_sockops programi yok")?;
         prog.attach_cgroup(cgroup.as_raw_fd())?
